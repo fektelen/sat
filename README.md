@@ -1,4 +1,4 @@
-# BékaMet – európai helyzetkép (műholdkép + DWD frontok)
+# Helyzetkép (műholdkép + frontok)
 
 Óránként lefut a GitHub-on, és a `gh-pages` ágra (GitHub Pages) kirakja:
 
