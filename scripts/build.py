@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BékaMet – európai helyzetkép: kis műholdképek + átlátszó front-réteg.
+"""Európai helyzetkép: kis műholdképek + átlátszó front-réteg.
 
 Mit csinál (óránként fut, GitHub Actions):
  1. Letölti a DWD legfrissebb felszíni elemzését (színes), a Last-Modified időből megállapítja az
@@ -21,12 +21,12 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 ODP_DIR = 'https://odp.met.hu/weather/satellite/MSG/png/InfraCloud/'
 DWD_URL = 'https://opendata.dwd.de/weather/charts/analysis/Z__C_EDZW_LATEST_tka01,ana_bwkman_dwdna_O_000000_000000_LATEST_WV12.png'
-UA = 'BekaMet-sat/1.0 (HungaroMet; hobbi projekt)'
+UA = 'sat-frames/1.0'
 BW, BH = 1680, 957          # a közös vászon (a hurok nagy mérete)
 SMALL_W = 840
 HOURS_BACK, STEP_H = 6, 1   # a hurok hossza és lépése
 MAX_GAP_MIN = 30            # ennyivel térhet el a keresett időponttól a választott kép
-ATTRIB = 'Műholdkép: EUMETSAT / HungaroMet · Fronthelyzet: Datenbasis: Deutscher Wetterdienst, eigene Bearbeitung'
+ATTRIB = 'HungaroMet Nonprofit Zrt. & Deutscher Wetterdienst, eigene Bearbeitung.'
 NAP = ['HÉTFŐ', 'KEDD', 'SZERDA', 'CSÜTÖRTÖK', 'PÉNTEK', 'SZOMBAT', 'VASÁRNAP']
 RESZ = {0: 'ÉJFÉL', 6: 'REGGEL', 12: 'DÉL', 18: 'ESTE'}
 CAL = json.load(open(os.path.join(HERE, 'calib.json')))
@@ -70,12 +70,115 @@ def retro(img):
     h[g] = 18 + (h[g] - 25) * 0.25; s[g] = np.clip(s[g] * 0.85, 0, 255); v[g] = np.clip(v[g] * 1.25 + 10, 0, 255)
     return cv2.cvtColor(np.stack([h, s, v], -1).clip(0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
 
+# ---------------------------------------------------------------- címkék (a képbe sütve)
+FONT_BI = next((p for p in [os.path.join(ROOT, 'assets', 'DejaVuSans-BoldOblique.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf', '/usr/share/fonts/dejavu/DejaVuSans-BoldOblique.ttf', '/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf'] if os.path.exists(p)), None)
+FONT_B = next((p for p in [os.path.join(ROOT, 'assets', 'DejaVuSans-Bold.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/freefont/FreeSansBold.ttf'] if os.path.exists(p)), None)
+PLATE = (226, 230, 238)
+LBL_BLUE = (40, 62, 170)
+LBL_GRAY = (230, 230, 232)          # a HungaroMet-logó szürke színe
+LBL_SIZE = 30                      # az EUMETSAT-felirat betűmérete; a nap/napszak felirat ennek kétszerese
+M = 17                             # a szélektől mért távolság: EUMETSAT-tábla (fent, jobbra), nap-felirat (lent, jobbra), forrás-tábla (lent); az alsó vonal a HungaroMet-logó alja (a 957 px magas képen y=940)
+STYLE = '6'                        # a képek megjelenési változata: ha változik, a régi kész képeket újra elkészíti
+SRC_TEXT = 'HungaroMet Nonprofit Zrt. & Deutscher Wetterdienst, eigene Bearbeitung.'
+SRC_LEFT = 84                      # a bal alsó HungaroMet-logó mellett
+
+def _plate(w, h, S, radius=9, alpha=255):
+    im = Image.new('RGBA', (w * S, h * S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, w * S - 1, h * S - 1], radius=radius * S, fill=PLATE + (alpha,))
+    d.rounded_rectangle([S, S, w * S - 1 - S, h * S - 1 - S], radius=max(radius - 1, 0) * S, outline=(255, 255, 255, min(alpha, 190)), width=S)
+    return im
+
+def pixel_text(text, font_path, half, fill, track=0, px=2):
+    """pixeles (retro) felirat: fél méretben, élsimítás nélkül rajzolva, majd px-szeresére nagyítva (NEAREST); fill: (h,w,3) színmező vagy szín"""
+    f = ImageFont.truetype(font_path, half); bb = f.getbbox(text)
+    w = int(sum(f.getlength(c) + track for c in text) - track) + 2; h = bb[3] - bb[1] + 2
+    m = Image.new('L', (w, h), 0); md = ImageDraw.Draw(m); x = 1
+    for c in text: md.text((x, 1 - bb[1]), c, font=f, fill=255); x += f.getlength(c) + track
+    a = np.asarray(m) > 110; out = np.zeros((h, w, 4), np.uint8)
+    out[a, :3] = np.asarray(fill(h, w), np.uint8)[a] if callable(fill) else fill; out[a, 3] = 255
+    return Image.fromarray(out, 'RGBA').resize((w * px, h * px), Image.NEAREST)
+
+def source_badge(text=None, half=10, px=2):
+    """forrásmegjelölés: doboz nélkül, pixeles felirat, a HungaroMet-logó szürke színével és sötét szegéllyel (mint a nap/napszak felirat)"""
+    text = text or SRC_TEXT; f = ImageFont.truetype(FONT_B, half); sw = 1; bb = f.getbbox(text, stroke_width=sw)
+    w = bb[2] - bb[0] + 2 * sw + 2; h = bb[3] - bb[1] + 2 * sw + 2; org = (sw + 1 - bb[0], sw + 1 - bb[1])
+    mo = Image.new('L', (w, h), 0); ImageDraw.Draw(mo).text(org, text, font=f, fill=255, stroke_width=sw, stroke_fill=255)
+    mf = Image.new('L', (w, h), 0); ImageDraw.Draw(mf).text(org, text, font=f, fill=255)
+    o = np.asarray(mo) > 110; y = np.asarray(mf) > 110; a = np.zeros((h, w, 4), np.uint8)
+    a[o] = (28, 22, 10, 255); a[y] = LBL_GRAY + (255,)
+    im = Image.fromarray(a, 'RGBA').resize((w * px, h * px), Image.NEAREST)
+    return im.crop(im.getchannel('A').getbbox())
+
+def eumetsat_badge(text='EUMETSAT', width=None, S=3, bevel=4, track=1):
+    """világosszürke, gombszerűen domború (lesarkított szélű) tábla, rajta kék, dőlt, félkövér, pixeles EUMETSAT-felirat"""
+    grad = lambda h, w: np.dstack([np.linspace(a, b, h)[:, None] * np.ones((1, w)) for a, b in zip((58, 88, 214), (22, 36, 132))])
+    t = pixel_text(text, FONT_BI, LBL_SIZE // 2, grad, track=track)
+    w, h = width or t.width + 40, 46
+    if t.width + 16 > w: print('FIGYELEM: a felirat nem fér ki a táblába:', text, t.width, w)
+    im = _plate(w, h, S); W2, H2 = im.size; b = bevel * S
+    pm = np.asarray(im.getchannel('A')) > 128                          # a tábla alakja
+    def shift(m, dx, dy):
+        o = np.zeros_like(m); o[max(dy, 0):H2 + min(dy, 0), max(dx, 0):W2 + min(dx, 0)] = m[max(-dy, 0):H2 - max(dy, 0), max(-dx, 0):W2 - max(dx, 0)]; return o
+    light = pm & ~shift(pm, b, b); dark = pm & ~shift(pm, -b, -b)      # felső-bal világos, alsó-jobb sötét perem
+    rim = np.zeros((H2, W2, 4), np.uint8); rim[dark] = (112, 126, 160, 235); rim[light] = (255, 255, 255, 245)
+    im = Image.alpha_composite(im, Image.fromarray(rim, 'RGBA')).resize((w, h), Image.LANCZOS)
+    im.alpha_composite(t, ((w - t.width) // 2, (h - t.height) // 2))
+    a = np.asarray(im).copy(); a[..., 3] = (a[..., 3] * 0.95).astype(np.uint8)   # 95%-os fedés
+    return Image.fromarray(a, 'RGBA')
+
+def day_text(text, size=None, px=2):
+    """sárga, sötét szegélyes, kissé pixeles (retro) felirat: fél méretben rajzolva, majd px-szeresére nagyítva (NEAREST)"""
+    size = size or LBL_SIZE; f = ImageFont.truetype(FONT_BI, size); sw = 2
+    bb = f.getbbox(text, stroke_width=sw); w = bb[2] - bb[0] + 2 * sw + 4; h = bb[3] - bb[1] + 2 * sw + 4; org = (sw + 2 - bb[0], sw + 2 - bb[1])
+    mo = Image.new('L', (w, h), 0); ImageDraw.Draw(mo).text(org, text, font=f, fill=255, stroke_width=sw, stroke_fill=255)
+    mf = Image.new('L', (w, h), 0); ImageDraw.Draw(mf).text(org, text, font=f, fill=255)
+    o = np.asarray(mo) > 110; y = np.asarray(mf) > 110; a = np.zeros((h, w, 4), np.uint8)
+    a[o] = (28, 22, 10, 255); a[y] = (255, 214, 40, 255)
+    im = Image.fromarray(a, 'RGBA').resize((w * px, h * px), Image.NEAREST)
+    return im.crop(im.getchannel('A').getbbox())
+
+def paste_bgr(img, badge, x, y):
+    a = np.asarray(badge, np.float32); al = a[..., 3:] / 255; h, w = al.shape[:2]
+    img[y:y + h, x:x + w] = (img[y:y + h, x:x + w].astype(np.float32) * (1 - al) + a[..., :3][..., ::-1] * al).clip(0, 255).astype(np.uint8)
+
+def patch(img, x0, y0, x1, y1):
+    """felirat eltüntetése: a mellette lévő képsáv tükrözött másával pótoljuk, lágy (belső) szélekkel"""
+    H, W = img.shape[:2]; h, w = y1 - y0, x1 - x0; up = y1 + h > H or y0 - h >= 0 and y0 > H // 2
+    src = (img[y0 - h:y0, x0:x1] if up else img[y1:y1 + h, x0:x1])[::-1].astype(np.float32)
+    ay = np.ones((h, 1), np.float32); ax = np.ones((1, w), np.float32); r = np.linspace(0, 1, 8)
+    if y0 > 0: ay[:8, 0] = r
+    if y1 < H: ay[-8:, 0] = r[::-1]
+    if x0 > 0: ax[0, :8] = r
+    if x1 < W: ax[0, -8:] = r[::-1]
+    al = (ay * ax)[..., None]; img[y0:y1, x0:x1] = (src * al + img[y0:y1, x0:x1].astype(np.float32) * (1 - al)).astype(np.uint8)
+
+def infra_badge():
+    """bal felső tábla: "INFRA" (idő nélkül); ugyanakkora belső margóval, mint az EUMETSAT-tábla"""
+    return eumetsat_badge('INFRA')
+
+def stamp_base(img):
+    """az ODP saját feliratainak (bal felső név, jobb felső időbélyeg, jobb alsó skála) eltüntetése + a saját táblák"""
+    H, W = img.shape[:2]
+    patch(img, 0, 0, 216, 38); patch(img, W - 312, 0, W, 40); patch(img, W - 772, H - 74, W, H)
+    e = eumetsat_badge(); s = source_badge()
+    paste_bgr(img, infra_badge(), M, M)
+    paste_bgr(img, e, W - e.width - M, M); paste_bgr(img, s, SRC_LEFT, H - s.height - M); return img
+
+def add_day_label(C, A, text):
+    # a táblák az átfedő frontok fölé is kerülnek (az EUMETSAT- és forrás-tábla a hurok képein is rajta van); a nap felirat a jobb alsó sarokban
+    W, H = C.shape[1], C.shape[0]; e = eumetsat_badge(); sb = source_badge(); dt_ = day_text(text)
+    lay = Image.new('RGBA', (W, H), (0, 0, 0, 0)); lay.alpha_composite(e, (W - e.width - M, M))
+    lay.alpha_composite(infra_badge(), (M, M))
+    lay.alpha_composite(sb, (SRC_LEFT, H - sb.height - M))
+    lay.alpha_composite(dt_, (W - dt_.width - M, H - dt_.height - M))
+    la = np.array(lay).astype(np.float32); over(C, A, la[..., :3], la[..., 3] / 255)
+
 def save_webp(arr, path, q=80):
     Image.fromarray(cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)).save(path, 'WEBP', quality=q, method=4)
 
 def process_frame(png_bytes, base):
     img = cv2.imdecode(np.frombuffer(png_bytes, np.uint8), cv2.IMREAD_COLOR)
-    img = retro(cv2.resize(img, (BW, BH), interpolation=cv2.INTER_AREA) if img.shape[1] != BW else img)
+    img = stamp_base(retro(cv2.resize(img, (BW, BH), interpolation=cv2.INTER_AREA) if img.shape[1] != BW else img))
     save_webp(img, base + '_l.webp', 80)
     save_webp(cv2.resize(img, (SMALL_W, round(SMALL_W * BH / BW)), interpolation=cv2.INTER_AREA), base + '_s.webp', 80)
 
@@ -263,11 +366,14 @@ def build_fronts(dwd_png):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--site', default=os.path.join(ROOT, 'site'))
-    ap.add_argument('--local-sat'); ap.add_argument('--local-dwd'); ap.add_argument('--valid')
+    ap.add_argument('--local-sat'); ap.add_argument('--local-dwd'); ap.add_argument('--valid'); ap.add_argument('--local-time')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args()
     site = a.site; os.makedirs(os.path.join(site, 'frames'), exist_ok=True)
     meta_p = os.path.join(site, 'meta.json'); old = json.load(open(meta_p)) if os.path.exists(meta_p) else {}
+    if old.get('style') != STYLE:      # új megjelenés: a régi (feliratok nélküli) kész képek törlése
+        for f in os.listdir(os.path.join(site, 'frames')): os.remove(os.path.join(site, 'frames', f))
+        a.force = True
 
     if a.local_dwd: dwd, hdr = open(a.local_dwd, 'rb').read(), None
     else: dwd, hdr = get(DWD_URL)
@@ -279,6 +385,7 @@ def main():
     if a.local_sat:
         sat = open(a.local_sat, 'rb').read(); fr = [(valid - dt.timedelta(hours=HOURS_BACK) + dt.timedelta(hours=k * STEP_H), valid, 'local') for k in range(HOURS_BACK // STEP_H + 1)]
         fr = [fr[-1]]
+        if a.local_time: fr = [(fr[0][0], dt.datetime.fromisoformat(a.local_time.replace('Z', '+00:00')), 'local')]
         avail = {}
     else:
         avail = list_odp(); fr = pick_frames(avail, valid)
@@ -295,14 +402,14 @@ def main():
 
     ov = {'s': 'overlay_%s_s.webp' % stamp, 'l': 'overlay_%s_l.webp' % stamp}
     if a.force or old.get('analysis') != valid.strftime('%Y-%m-%dT%H:%MZ') or not os.path.exists(os.path.join(site, ov['l'])):
-        F, HL = build_fronts(dwd); C, A = render_overlay(F, HL)
+        F, HL = build_fronts(dwd); C, A = render_overlay(F, HL); add_day_label(C, A, '%s %s' % (NAP[valid.weekday()], RESZ[valid.hour]))
         for f in os.listdir(site):
             if f.startswith('overlay_') and f not in ov.values(): os.remove(os.path.join(site, f))
         save_overlay(C, A, os.path.join(site, ov['l']), BW); save_overlay(C, A, os.path.join(site, ov['s']), SMALL_W)
         print('Front-réteg kész:', {k: len(v) for k, v in F.items()})
     meta = {'analysis': valid.strftime('%Y-%m-%dT%H:%MZ'), 'label': '%s %s' % (NAP[valid.weekday()], RESZ[valid.hour]),
             'frames': frames, 'overlay': ov, 'size': {'s': [SMALL_W, round(SMALL_W * BH / BW)], 'l': [BW, BH]},
-            'attribution': ATTRIB, 'updated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')}
+            'attribution': ATTRIB, 'style': STYLE, 'updated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')}
     json.dump(meta, open(meta_p, 'w'), ensure_ascii=False, indent=1); print('Kész.')
 
 if __name__ == '__main__':
