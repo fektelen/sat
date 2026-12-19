@@ -8,25 +8,15 @@
  .stage img{position:absolute;inset:0;width:100%;height:100%;display:block}
  #ov{opacity:0;transition:opacity .5s}
  #ov.on{opacity:1}
- .logo{position:absolute;right:0;top:0;width:18.8cqw;height:6.2cqw;background:linear-gradient(90deg,#c9c9d6,#d9d9e3);display:flex;align-items:center;justify-content:center}
- .logo img{position:static;width:12.6cqw;height:auto}
- .lab{position:absolute;right:1.6cqw;bottom:5cqw;font:800 3.8cqw/1 system-ui,sans-serif;color:#fad728;letter-spacing:.02em;
-   -webkit-text-stroke:.5cqw #2a1e0a;paint-order:stroke fill;text-shadow:0 .3cqw .6cqw rgba(0,0,0,.6);opacity:0;transition:opacity .5s}
- .lab.on{opacity:1}
  .stage.big{position:fixed;inset:0;z-index:50;width:100vw;height:auto;max-height:100vh;margin:auto;border-radius:0;cursor:zoom-out}
  .bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:40}
  .bg.on{display:block}
- .cap{margin:8px 2px;font-size:11px;opacity:.75}
- .time{position:absolute;left:1.2cqw;bottom:1.2cqw;font:700 2.4cqw system-ui;color:#fff;text-shadow:0 0 .4cqw #000}
 </style></head><body>
 <div class="bg" id="bg"></div>
 <div class="wrap">
  <div class="stage" id="stage" title="Kattints a nagyításhoz">
   <img id="base" alt="Műholdkép"><img id="ov" alt="Frontok">
-  <div class="logo"><img src="assets/eumetsat.png" alt="EUMETSAT"></div>
-  <div class="lab" id="lab"></div><div class="time" id="tm"></div>
  </div>
- <div class="cap" id="cap"></div>
 </div>
 <script>
 var q=new URLSearchParams(location.search), BASE=q.get('base')||'./', FRAME_MS=550, HOLD_MS=3500;
@@ -39,12 +29,11 @@ function localTime(iso){var d=new Date(iso);return pad(d.getHours())+':'+pad(d.g
 function show(i){
   idx=i; var last=(i===M.frames.length-1);
   $('base').src=BASE+M.frames[i][size]; $('ov').src=BASE+M.overlay[size];
-  $('ov').classList.toggle('on',last); $('lab').classList.toggle('on',last);
-  $('lab').textContent=M.label; $('tm').textContent=last?'':localTime(M.frames[i].t);
+  $('ov').classList.toggle('on',last);   // a feliratok (EUMETSAT, forrás, nap/napszak) a képekbe vannak sütve
   clearTimeout(timer); timer=setTimeout(function(){show(last?0:i+1)},last?HOLD_MS:FRAME_MS);
 }
 function toggle(){var st=$('stage'),big=st.classList.toggle('big'); $('bg').classList.toggle('on',big); size=big?'l':'s'; if(big)preload2(); show(idx)}
 function preload2(){}
 $('stage').onclick=toggle; $('bg').onclick=toggle;
-fetchMeta().then(function(m){M=m;$('cap').textContent=M.attribution;preload();show(0)}).catch(function(e){$('cap').textContent='Nem sikerült betölteni: '+e});
+fetchMeta().then(function(m){M=m;preload();show(0)}).catch(function(e){document.title='Nem sikerült betölteni: '+e});
 </script></body></html>
