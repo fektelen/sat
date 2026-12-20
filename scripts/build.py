@@ -78,7 +78,7 @@ LBL_BLUE = (40, 62, 170)
 LBL_GRAY = (230, 230, 232)          # a HungaroMet-logó szürke színe
 LBL_SIZE = 30                      # az EUMETSAT-felirat betűmérete; a nap/napszak felirat ennek kétszerese
 M = 17                             # a szélektől mért távolság: EUMETSAT-tábla (fent, jobbra), nap-felirat (lent, jobbra), forrás-tábla (lent); az alsó vonal a HungaroMet-logó alja (a 957 px magas képen y=940)
-STYLE = '6'                        # a képek megjelenési változata: ha változik, a régi kész képeket újra elkészíti
+STYLE = '7'                        # a képek megjelenési változata: ha változik, a régi kész képeket újra elkészíti
 SRC_TEXT = 'HungaroMet Nonprofit Zrt. & Deutscher Wetterdienst, eigene Bearbeitung.'
 SRC_LEFT = 84                      # a bal alsó HungaroMet-logó mellett
 
@@ -176,11 +176,24 @@ def add_day_label(C, A, text):
 def save_webp(arr, path, q=80):
     Image.fromarray(cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)).save(path, 'WEBP', quality=q, method=4)
 
+ATTRIB_IMG = 'HungaroMet Nonprofit Zrt. & Deutscher Wetterdienst, eigene Bearbeitung'
+
+def modern_base(img):
+    """modern változat: az eredeti műholdkép, az ODP feliratai nélkül; bal alul fehér hivatkozás (a gombot és az órát az oldal rajzolja)"""
+    H, W = img.shape[:2]
+    patch(img, 0, 0, 216, 38); patch(img, W - 312, 0, W, 40); patch(img, W - 772, H - 74, W, H)
+    pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)); d = ImageDraw.Draw(pil)
+    d.text((SRC_LEFT, 927), ATTRIB_IMG, font=ImageFont.truetype(FONT_B, 15), fill=(255, 255, 255), anchor='lm')
+    return cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+
 def process_frame(png_bytes, base):
-    img = cv2.imdecode(np.frombuffer(png_bytes, np.uint8), cv2.IMREAD_COLOR)
-    img = stamp_base(retro(cv2.resize(img, (BW, BH), interpolation=cv2.INTER_AREA) if img.shape[1] != BW else img))
-    save_webp(img, base + '_l.webp', 80)
-    save_webp(cv2.resize(img, (SMALL_W, round(SMALL_W * BH / BW)), interpolation=cv2.INTER_AREA), base + '_s.webp', 80)
+    raw = cv2.imdecode(np.frombuffer(png_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if raw.shape[1] != BW: raw = cv2.resize(raw, (BW, BH), interpolation=cv2.INTER_AREA)
+    small = lambda im: cv2.resize(im, (SMALL_W, round(SMALL_W * BH / BW)), interpolation=cv2.INTER_AREA)
+    img = stamp_base(retro(raw.copy()))                     # retro változat (_l / _s)
+    save_webp(img, base + '_l.webp', 80); save_webp(small(img), base + '_s.webp', 80)
+    mod = modern_base(raw.copy())                           # modern változat (_ml / _ms)
+    save_webp(mod, base + '_ml.webp', 80); save_webp(small(mod), base + '_ms.webp', 80)
 
 # ---------------------------------------------------------------- frontok
 def front_masks(col):
@@ -392,23 +405,27 @@ def main():
     if not fr: print('Nincs használható műholdkép'); sys.exit(1)
     for target, t, name in fr:
         base = os.path.join(site, 'frames', t.strftime('%Y%m%d%H%M'))
-        if not (os.path.exists(base + '_s.webp') and os.path.exists(base + '_l.webp')):
+        if not all(os.path.exists(base + x + '.webp') for x in ('_s', '_l', '_ms', '_ml')):
             png = sat if a.local_sat else get(ODP_DIR + name)[0]
             process_frame(png, base); print('Új kép:', name)
-        frames.append({'t': t.strftime('%Y-%m-%dT%H:%MZ'), 's': 'frames/%s_s.webp' % t.strftime('%Y%m%d%H%M'), 'l': 'frames/%s_l.webp' % t.strftime('%Y%m%d%H%M')})
-    keep = {os.path.basename(f[k]) for f in frames for k in ('s', 'l')}
+        frames.append({'t': t.strftime('%Y-%m-%dT%H:%MZ'), 's': 'frames/%s_s.webp' % t.strftime('%Y%m%d%H%M'), 'l': 'frames/%s_l.webp' % t.strftime('%Y%m%d%H%M'),
+                       'ms': 'frames/%s_ms.webp' % t.strftime('%Y%m%d%H%M'), 'ml': 'frames/%s_ml.webp' % t.strftime('%Y%m%d%H%M')})
+    keep = {os.path.basename(f[k]) for f in frames for k in ('s', 'l', 'ms', 'ml')}
     for f in os.listdir(os.path.join(site, 'frames')):
         if f not in keep: os.remove(os.path.join(site, 'frames', f))
 
     ov = {'s': 'overlay_%s_s.webp' % stamp, 'l': 'overlay_%s_l.webp' % stamp}
-    if a.force or old.get('analysis') != valid.strftime('%Y-%m-%dT%H:%MZ') or not os.path.exists(os.path.join(site, ov['l'])):
-        F, HL = build_fronts(dwd); C, A = render_overlay(F, HL); add_day_label(C, A, '%s %s' % (NAP[valid.weekday()], RESZ[valid.hour]))
+    ovm = {'s': 'overlay_%s_ms.webp' % stamp, 'l': 'overlay_%s_ml.webp' % stamp}   # modern: csak a frontok, feliratok nélkül
+    if a.force or old.get('analysis') != valid.strftime('%Y-%m-%dT%H:%MZ') or not os.path.exists(os.path.join(site, ov['l'])) or not os.path.exists(os.path.join(site, ovm['l'])):
+        F, HL = build_fronts(dwd); C, A = render_overlay(F, HL)
         for f in os.listdir(site):
-            if f.startswith('overlay_') and f not in ov.values(): os.remove(os.path.join(site, f))
+            if f.startswith('overlay_') and f not in list(ov.values()) + list(ovm.values()): os.remove(os.path.join(site, f))
+        save_overlay(C, A, os.path.join(site, ovm['l']), BW); save_overlay(C, A, os.path.join(site, ovm['s']), SMALL_W)
+        add_day_label(C, A, '%s %s' % (NAP[valid.weekday()], RESZ[valid.hour]))
         save_overlay(C, A, os.path.join(site, ov['l']), BW); save_overlay(C, A, os.path.join(site, ov['s']), SMALL_W)
         print('Front-réteg kész:', {k: len(v) for k, v in F.items()})
     meta = {'analysis': valid.strftime('%Y-%m-%dT%H:%MZ'), 'label': '%s %s' % (NAP[valid.weekday()], RESZ[valid.hour]),
-            'frames': frames, 'overlay': ov, 'size': {'s': [SMALL_W, round(SMALL_W * BH / BW)], 'l': [BW, BH]},
+            'frames': frames, 'overlay': ov, 'overlayM': ovm, 'size': {'s': [SMALL_W, round(SMALL_W * BH / BW)], 'l': [BW, BH]},
             'attribution': ATTRIB, 'style': STYLE, 'updated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')}
     json.dump(meta, open(meta_p, 'w'), ensure_ascii=False, indent=1); print('Kész.')
 
