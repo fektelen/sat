@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Európai helyzetkép – teszt</title>
+<style>
+ body{margin:0;background:#10161c;color:#cfd8dc;font:14px system-ui,sans-serif}
+ .wrap{max-width:1100px;margin:0 auto;padding:12px}
+ .stage{position:relative;container-type:inline-size;width:100%;aspect-ratio:1680/957;background:#000;overflow:hidden;cursor:zoom-in;border-radius:6px}
+ .stage img{position:absolute;inset:0;width:100%;height:100%;display:block}
+ #ov{opacity:0;transition:opacity .5s}
+ #ov.on{opacity:1}
+ .stage.big{position:fixed;inset:0;z-index:50;width:100vw;height:auto;max-height:100vh;margin:auto;border-radius:0;cursor:zoom-out}
+ .bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:40}
+ .bg.on{display:block}
+</style></head><body>
+<div class="bg" id="bg"></div>
+<div class="wrap">
+ <div class="stage" id="stage" title="Kattints a nagyításhoz">
+  <img id="base" alt="Műholdkép"><img id="ov" alt="Frontok">
+ </div>
+</div>
+<script>
+var q=new URLSearchParams(location.search), BASE=q.get('base')||'./', FRAME_MS=550, HOLD_MS=3500;
+var M,imgs={s:[],l:[]},ovImg={},size='s',idx=0,timer;
+function $(i){return document.getElementById(i)}
+function pad(n){return (n<10?'0':'')+n}
+function fetchMeta(){return fetch(BASE+'meta.json?'+Date.now()).then(function(r){return r.json()})}
+function preload(){imgs={s:[],l:[]};['s','l'].forEach(function(k){M.frames.forEach(function(f){var i=new Image();i.src=BASE+f[k];imgs[k].push(i)}); var o=new Image();o.src=BASE+M.overlay[k];ovImg[k]=o})}
+function localTime(iso){var d=new Date(iso);return pad(d.getHours())+':'+pad(d.getMinutes())}
+function show(i){
+  idx=i; var last=(i===M.frames.length-1);
+  $('base').src=BASE+M.frames[i][size]; $('ov').src=BASE+M.overlay[size];
+  $('ov').classList.toggle('on',last);   // a feliratok (EUMETSAT, forrás, nap/napszak) a képekbe vannak sütve
+  clearTimeout(timer); timer=setTimeout(function(){show(last?0:i+1)},last?HOLD_MS:FRAME_MS);
+}
+function toggle(){var st=$('stage'),big=st.classList.toggle('big'); $('bg').classList.toggle('on',big); size=big?'l':'s'; if(big)preload2(); show(idx)}
+function preload2(){}
+$('stage').onclick=toggle; $('bg').onclick=toggle;
+fetchMeta().then(function(m){M=m;preload();show(0)}).catch(function(e){document.title='Nem sikerült betölteni: '+e});
+</script></body></html>
