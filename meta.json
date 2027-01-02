@@ -1,0 +1,76 @@
+{
+ "analysis": "2027-01-02T00:00Z",
+ "label": "SZOMBAT ÉJFÉL",
+ "frames": [
+  {
+   "t": "2027-01-01T17:55Z",
+   "s": "frames/202701011755_s.webp",
+   "l": "frames/202701011755_l.webp",
+   "ms": "frames/202701011755_ms.webp",
+   "ml": "frames/202701011755_ml.webp"
+  },
+  {
+   "t": "2027-01-01T18:55Z",
+   "s": "frames/202701011855_s.webp",
+   "l": "frames/202701011855_l.webp",
+   "ms": "frames/202701011855_ms.webp",
+   "ml": "frames/202701011855_ml.webp"
+  },
+  {
+   "t": "2027-01-01T19:55Z",
+   "s": "frames/202701011955_s.webp",
+   "l": "frames/202701011955_l.webp",
+   "ms": "frames/202701011955_ms.webp",
+   "ml": "frames/202701011955_ml.webp"
+  },
+  {
+   "t": "2027-01-01T20:55Z",
+   "s": "frames/202701012055_s.webp",
+   "l": "frames/202701012055_l.webp",
+   "ms": "frames/202701012055_ms.webp",
+   "ml": "frames/202701012055_ml.webp"
+  },
+  {
+   "t": "2027-01-01T21:55Z",
+   "s": "frames/202701012155_s.webp",
+   "l": "frames/202701012155_l.webp",
+   "ms": "frames/202701012155_ms.webp",
+   "ml": "frames/202701012155_ml.webp"
+  },
+  {
+   "t": "2027-01-01T22:55Z",
+   "s": "frames/202701012255_s.webp",
+   "l": "frames/202701012255_l.webp",
+   "ms": "frames/202701012255_ms.webp",
+   "ml": "frames/202701012255_ml.webp"
+  },
+  {
+   "t": "2027-01-01T23:55Z",
+   "s": "frames/202701012355_s.webp",
+   "l": "frames/202701012355_l.webp",
+   "ms": "frames/202701012355_ms.webp",
+   "ml": "frames/202701012355_ml.webp"
+  }
+ ],
+ "overlay": {
+  "s": "overlay_2027010200_s.webp",
+  "l": "overlay_2027010200_l.webp"
+ },
+ "overlayM": {
+  "s": "overlay_2027010200_ms.webp",
+  "l": "overlay_2027010200_ml.webp"
+ },
+ "size": {
+  "s": [
+   840,
+   478
+  ],
+  "l": [
+   1680,
+   957
+  ]
+ },
+ "attribution": "HungaroMet Nonprofit Zrt. & Deutscher Wetterdienst, eigene Bearbeitung.",
+ "style": "7",
+ "updated": "2027-01-02T07:53Z"
+}
